@@ -1,4 +1,3 @@
-import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 abstract final class EliteColors {
@@ -36,6 +35,7 @@ ThemeData buildEliteTheme() {
 
   return ThemeData(
     useMaterial3: true,
+    fontFamily: 'Noto Sans Arabic',
     colorScheme: scheme,
     scaffoldBackgroundColor: EliteColors.paper,
     visualDensity: VisualDensity.standard,
@@ -131,7 +131,7 @@ ThemeData buildEliteTheme() {
       ),
       labelSmall: TextStyle(
         color: EliteColors.muted,
-        fontSize: 10,
+        fontSize: 11,
         fontWeight: FontWeight.w600,
       ),
     ),
@@ -183,6 +183,52 @@ ThemeData buildEliteTheme() {
       backgroundColor: EliteColors.paper,
       surfaceTintColor: Colors.transparent,
       showDragHandle: true,
+    ),
+  );
+}
+
+ThemeData buildEliteDarkTheme() {
+  const ink = Color(0xFFF7EEF1);
+  const surface = Color(0xFF24171C);
+  const muted = Color(0xFFCAB6BE);
+  const line = Color(0xFF4B353D);
+  final scheme =
+      ColorScheme.fromSeed(
+        seedColor: EliteColors.wine,
+        brightness: Brightness.dark,
+        primary: EliteColors.goldPale,
+        secondary: EliteColors.gold,
+        tertiary: EliteColors.green,
+        surface: surface,
+        error: EliteColors.red,
+      ).copyWith(
+        outline: line,
+        outlineVariant: line,
+        onSurface: ink,
+        onSurfaceVariant: muted,
+      );
+  final base = buildEliteTheme();
+  return base.copyWith(
+    brightness: Brightness.dark,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: const Color(0xFF171013),
+    textTheme: base.textTheme.apply(bodyColor: ink, displayColor: ink),
+    appBarTheme: base.appBarTheme.copyWith(
+      backgroundColor: const Color(0xFF171013),
+      foregroundColor: ink,
+      titleTextStyle: const TextStyle(
+        color: ink,
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        fontFamily: 'Noto Sans Arabic',
+      ),
+    ),
+    cardTheme: base.cardTheme.copyWith(
+      color: surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: line),
+      ),
     ),
   );
 }
@@ -249,57 +295,28 @@ class HoverDepth extends StatefulWidget {
 }
 
 class _HoverDepthState extends State<HoverDepth> {
-  double _tiltX = 0;
-  double _tiltY = 0;
-  bool _isHovered = false;
-
-  void _onHover(PointerHoverEvent event) {
-    final renderBox = context.findRenderObject();
-    if (renderBox is! RenderBox ||
-        !renderBox.hasSize ||
-        renderBox.size.isEmpty) {
-      return;
-    }
-    final position = renderBox.globalToLocal(event.position);
-    final x = position.dx / renderBox.size.width;
-    final y = position.dy / renderBox.size.height;
-    setState(() {
-      _isHovered = true;
-      _tiltX = (.5 - y) * .06;
-      _tiltY = (x - .5) * .06;
-    });
-  }
-
-  void _resetTilt(PointerExitEvent _) {
-    if (!mounted) return;
-    setState(() {
-      _isHovered = false;
-      _tiltX = 0;
-      _tiltY = 0;
-    });
-  }
-
-  Matrix4 get _transform => Matrix4.identity()
-    ..setEntry(3, 2, .001)
-    ..rotateX(_tiltX)
-    ..rotateY(_tiltY)
-    ..translateByDouble(0.0, _isHovered ? -2.0 : 0.0, 0.0, 1.0);
+  bool _isPressed = false;
 
   @override
-  Widget build(BuildContext context) => MouseRegion(
-    onHover: _onHover,
-    onExit: _resetTilt,
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => setState(() => _isPressed = true),
+    onPointerUp: (_) => setState(() => _isPressed = false),
+    onPointerCancel: (_) => setState(() => _isPressed = false),
     child: AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOutCubic,
-      transform: _transform,
+      duration: const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      transform: Matrix4.diagonal3Values(
+        _isPressed ? .985 : 1,
+        _isPressed ? .985 : 1,
+        1,
+      ),
       transformAlignment: Alignment.center,
       decoration: BoxDecoration(
         borderRadius: widget.borderRadius,
         boxShadow: [
           BoxShadow(
             color: EliteColors.deepWine.withValues(
-              alpha: _isHovered ? .09 : .045,
+              alpha: _isPressed ? .03 : .045,
             ),
             blurRadius: 8 + widget.depth.clamp(1.0, 16.0).toDouble() * .35,
             offset: Offset(

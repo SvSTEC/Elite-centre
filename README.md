@@ -37,7 +37,7 @@ npm run android:build
 
 ### إعداد Firebase
 
-يستخدم التطبيق Firebase Authentication لتسجيل الدخول عبر Google وFirebase Cloud Messaging للإشعارات. أضف تطبيق Android بمعرّف الحزمة `com.elitecenter.elite_center` إلى مشروع Firebase، وفعّل Google Authentication. جهّز `flutter_app/firebase-options.json` محلياً اعتماداً على `flutter_app/firebase-options.example.json`، ثم شغّل التطبيق باستخدام:
+يستخدم التطبيق Firebase Authentication لتسجيل الدخول عبر Google وFirebase Cloud Messaging للإشعارات. أضف تطبيق Android بمعرّف الحزمة `com.elitecenter.svs` إلى مشروع Firebase، وفعّل Google Authentication. جهّز `flutter_app/firebase-options.json` محلياً اعتماداً على `flutter_app/firebase-options.example.json`، ثم شغّل التطبيق باستخدام:
 
 ```sh
 cd flutter_app
@@ -45,6 +45,12 @@ flutter run --dart-define-from-file=firebase-options.json
 ```
 
 يحتاج الخادم إلى `FIREBASE_PROJECT_ID` و`FIREBASE_SERVICE_ACCOUNT_JSON` كمتغيرات بيئة سرية للتحقق من رموز Firebase. لا تضف بيانات Service Account إلى التطبيق أو Git.
+
+يمكن التحقق من جاهزية القيم قبل البناء بأمر واحد:
+
+```sh
+npm run firebase:check
+```
 
 عند تسجيل طالب جديد عبر Google، يُفتح نموذج التسجيل مع تعبئة الاسم والبريد الموثقين. يبقى الطلب بانتظار موافقة الإدارة، ثم يُربط اشتراكه بحساب Google عند تسجيل الدخول التالي. أما الطالب الذي لديه اشتراك قائم غير مربوط فيستخدم كود المعهد لربطه.
 

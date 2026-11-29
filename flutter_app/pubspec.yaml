@@ -17,6 +17,7 @@ dependencies:
   http: ^1.6.0
   material_ui: ^1.11.0
   shared_preferences: ^2.5.6
+  url_launcher: ^6.3.2
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -26,3 +27,13 @@ flutter:
   uses-material-design: true
   assets:
     - assets/elite-logo.webp
+    - assets/fonts/NotoSansArabic-Regular.ttf
+    - assets/fonts/NotoSansArabic-Bold.ttf
+    - assets/fonts/Noto-OFL.txt
+  fonts:
+    - family: Noto Sans Arabic
+      fonts:
+        - asset: assets/fonts/NotoSansArabic-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/NotoSansArabic-Bold.ttf
+          weight: 700

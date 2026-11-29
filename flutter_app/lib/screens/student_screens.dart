@@ -22,6 +22,7 @@ class _FeedScreenState extends State<FeedScreen> {
   bool _isLoading = true;
   bool _isBusy = false;
   String? _error;
+  final Set<String> _minePostIds = {};
 
   @override
   void initState() {
@@ -65,6 +66,19 @@ class _FeedScreenState extends State<FeedScreen> {
         _posts = append ? [..._posts, ...items] : items;
         _nextCursor = result['nextCursor'] as int?;
       });
+      if (!append) {
+        final mine = await EliteApi.instance.myCommunityPosts();
+        if (!mounted) return;
+        setState(() {
+          _minePostIds
+            ..clear()
+            ..addAll(
+              asJsonList(
+                mine['items'],
+              ).map((post) => post['id'] as String?).whereType<String>(),
+            );
+        });
+      }
     } on ApiException catch (error) {
       if (mounted) setState(() => _error = error.message);
     } finally {
@@ -97,6 +111,22 @@ class _FeedScreenState extends State<FeedScreen> {
   Future<void> _togglePost(String id, {required bool reaction}) async {
     final index = _posts.indexWhere((post) => post['id'] == id);
     if (index < 0) return;
+    final previous = _posts[index];
+    final isLiked = previous['isLiked'] as bool? ?? false;
+    final isSaved = previous['isSaved'] as bool? ?? false;
+    final reactionCount = previous['reactionCount'] as int? ?? 0;
+    setState(() {
+      _posts[index] = reaction
+          ? {
+              ...previous,
+              'isLiked': !isLiked,
+              'reactionCount': (reactionCount + (isLiked ? -1 : 1)).clamp(
+                0,
+                999999,
+              ),
+            }
+          : {...previous, 'isSaved': !isSaved};
+    });
     try {
       final result = reaction
           ? await EliteApi.instance.reactToPost(id)
@@ -106,7 +136,144 @@ class _FeedScreenState extends State<FeedScreen> {
         _posts[index] = {..._posts[index], ...result};
       });
     } on ApiException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) {
+        setState(() {
+          _posts[index] = previous;
+          _error = error.message;
+        });
+      }
+    }
+  }
+
+  Future<void> _openComposer() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: EliteColors.paper,
+      builder: (sheetContext) => Padding(
+        padding: EdgeInsets.only(
+          left: 18,
+          right: 18,
+          top: 18,
+          bottom: MediaQuery.viewInsetsOf(sheetContext).bottom + 18,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'مشاركة جديدة',
+                style: Theme.of(sheetContext).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _composer,
+                autofocus: true,
+                maxLength: 2000,
+                maxLines: 5,
+                decoration: const InputDecoration(
+                  hintText: 'ما الفائدة التي تود مشاركتها اليوم؟',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: _isBusy
+                    ? null
+                    : () async {
+                        await _publish();
+                        if (sheetContext.mounted &&
+                            _composer.text.trim().isEmpty) {
+                          Navigator.of(sheetContext).pop();
+                        }
+                      },
+                icon: const Icon(Icons.send_rounded),
+                label: Text(_isBusy ? 'جارٍ النشر...' : 'نشر في الموجز'),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                education.ErrorBanner(
+                  message: _error!,
+                  onDismiss: () => setState(() => _error = null),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deletePost(String id) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف المنشور؟'),
+        content: const Text('سيتم إزالة المنشور من الموجز للطلاب.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await EliteApi.instance.deletePost(id);
+      if (!mounted) return;
+      setState(() {
+        _posts.removeWhere((post) => post['id'] == id);
+        _minePostIds.remove(id);
+      });
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
+    }
+  }
+
+  Future<void> _reportPost(String id) async {
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) {
+        final controller = TextEditingController();
+        return AlertDialog(
+          title: const Text('الإبلاغ عن المنشور'),
+          content: TextField(
+            controller: controller,
+            maxLength: 300,
+            maxLines: 3,
+            decoration: const InputDecoration(hintText: 'اكتب سبب الإبلاغ'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(controller.text.trim()),
+              child: const Text('إرسال'),
+            ),
+          ],
+        );
+      },
+    );
+    if (reason == null || reason.isEmpty) return;
+    try {
+      await EliteApi.instance.reportPost(id, reason);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تم إرسال الإبلاغ للمراجعة')),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _error = error.message);
     }
   }
 
@@ -135,184 +302,132 @@ class _FeedScreenState extends State<FeedScreen> {
     if (widget.student == null) {
       return _SignInPrompt(onLogin: widget.onLogin);
     }
-    return RefreshIndicator(
-      color: EliteColors.wine,
-      onRefresh: () => _load(),
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
-        children: [
-          HoverDepth(
-            depth: 8,
-            borderRadius: BorderRadius.circular(21),
-            child: TechnicalBackdrop(
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _openComposer,
+        icon: const Icon(Icons.edit_rounded),
+        label: const Text('مشاركة'),
+      ),
+      body: RefreshIndicator(
+        color: EliteColors.wine,
+        onRefresh: () => _load(),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 26),
+          children: [
+            HoverDepth(
+              depth: 8,
               borderRadius: BorderRadius.circular(21),
-              child: Padding(
-                padding: const EdgeInsets.all(17),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 43,
-                      height: 43,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: .1),
-                        borderRadius: BorderRadius.circular(15),
-                        border: Border.all(
-                          color: EliteColors.gold.withValues(alpha: .55),
-                        ),
-                      ),
-                      child: const Icon(
-                        Icons.forum_outlined,
-                        color: EliteColors.goldPale,
-                      ),
-                    ),
-                    const SizedBox(width: 11),
-                    const Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          SectionLabel('STUDENT COMMUNITY / LIVE'),
-                          SizedBox(height: 4),
-                          Text(
-                            'موجز الطلاب',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 19,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const DataPill(
-                      icon: Icons.lock_outline,
-                      label: 'آمن',
-                      color: EliteColors.goldPale,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: 9),
-          const Text(
-            'مساحة آمنة لتبادل الفائدة والمعرفة باحترام.',
-            style: TextStyle(color: EliteColors.muted, fontSize: 12),
-          ),
-          const SizedBox(height: 17),
-          HoverDepth(
-            borderRadius: BorderRadius.circular(20),
-            depth: 6,
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: EliteColors.line),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+              child: TechnicalBackdrop(
+                borderRadius: BorderRadius.circular(21),
+                child: Padding(
+                  padding: const EdgeInsets.all(17),
+                  child: Row(
                     children: [
-                      CircleAvatar(
-                        radius: 17,
-                        backgroundColor: EliteColors.wine.withValues(alpha: .1),
+                      Container(
+                        width: 43,
+                        height: 43,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: .1),
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(
+                            color: EliteColors.gold.withValues(alpha: .55),
+                          ),
+                        ),
                         child: const Icon(
-                          Icons.edit_note_rounded,
-                          color: EliteColors.wine,
-                          size: 20,
+                          Icons.forum_outlined,
+                          color: EliteColors.goldPale,
                         ),
                       ),
-                      const SizedBox(width: 9),
-                      const Text(
-                        'شارك فكرة أو سؤالاً',
-                        style: TextStyle(
-                          color: EliteColors.ink,
-                          fontWeight: FontWeight.w700,
+                      const SizedBox(width: 11),
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            SectionLabel('موجز المجتمع'),
+                            SizedBox(height: 4),
+                            Text(
+                              'موجز الطلاب',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      const Spacer(),
                       const DataPill(
                         icon: Icons.lock_outline,
-                        label: 'خاص بالطلاب',
-                        color: EliteColors.green,
+                        label: 'آمن',
+                        color: EliteColors.goldPale,
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _composer,
-                    maxLength: 2000,
-                    maxLines: 3,
-                    decoration: const InputDecoration(
-                      hintText: 'ما الفائدة التي تود مشاركتها اليوم؟',
-                      counterText: '',
-                    ),
-                  ),
-                  const SizedBox(height: 9),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: _isBusy ? null : _publish,
-                      icon: const Icon(Icons.send_rounded, size: 17),
-                      label: Text(_isBusy ? 'جارٍ النشر...' : 'نشر في الموجز'),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 12),
-            education.ErrorBanner(
-              message: _error!,
-              onRetry: () => _load(),
-              onDismiss: () => setState(() => _error = null),
-            ),
-          ],
-          const SizedBox(height: 22),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'آخر المشاركات',
-                  style: Theme.of(context).textTheme.titleLarge,
                 ),
               ),
-              Text(
-                '${_posts.length} مشاركة',
-                style: Theme.of(context).textTheme.labelSmall,
+            ),
+            const SizedBox(height: 9),
+            const Text(
+              'مساحة آمنة لتبادل الفائدة والمعرفة باحترام.',
+              style: TextStyle(color: EliteColors.muted, fontSize: 12),
+            ),
+            const SizedBox(height: 17),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              education.ErrorBanner(
+                message: _error!,
+                onRetry: () => _load(),
+                onDismiss: () => setState(() => _error = null),
               ),
             ],
-          ),
-          const SizedBox(height: 11),
-          if (_isLoading && _posts.isEmpty)
-            const education.ShimmerLoadingList(itemCount: 3)
-          else if (_posts.isEmpty && _error == null)
-            const _EmptyStudentState(
-              icon: Icons.forum_outlined,
-              title: 'لا توجد مشاركات بعد',
-              message: 'كن أول من يشارك فائدة مع زملائه.',
-            )
-          else ...[
-            ..._posts.map(
-              (post) => _PostCard(
-                post: post,
-                onReaction: () =>
-                    _togglePost(post['id'] as String, reaction: true),
-                onBookmark: () =>
-                    _togglePost(post['id'] as String, reaction: false),
-                onComments: () => _openComments(post),
-              ),
+            const SizedBox(height: 22),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'آخر المشاركات',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+                Text(
+                  '${_posts.length} مشاركة',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
             ),
-            if (_nextCursor != null)
-              OutlinedButton.icon(
-                onPressed: _isLoading ? null : () => _load(append: true),
-                icon: const Icon(Icons.expand_more_rounded),
-                label: Text(_isLoading ? 'جارٍ التحميل...' : 'مشاركات أقدم'),
+            const SizedBox(height: 11),
+            if (_isLoading && _posts.isEmpty)
+              const education.ShimmerLoadingList(itemCount: 3)
+            else if (_posts.isEmpty && _error == null)
+              const _EmptyStudentState(
+                icon: Icons.forum_outlined,
+                title: 'لا توجد مشاركات بعد',
+                message: 'كن أول من يشارك فائدة مع زملائه.',
+              )
+            else ...[
+              ..._posts.map(
+                (post) => _PostCard(
+                  post: post,
+                  isMine: _minePostIds.contains(post['id'] as String),
+                  onReaction: () =>
+                      _togglePost(post['id'] as String, reaction: true),
+                  onBookmark: () =>
+                      _togglePost(post['id'] as String, reaction: false),
+                  onComments: () => _openComments(post),
+                  onDelete: () => _deletePost(post['id'] as String),
+                  onReport: () => _reportPost(post['id'] as String),
+                ),
               ),
+              if (_nextCursor != null)
+                OutlinedButton.icon(
+                  onPressed: _isLoading ? null : () => _load(append: true),
+                  icon: const Icon(Icons.expand_more_rounded),
+                  label: Text(_isLoading ? 'جارٍ التحميل...' : 'مشاركات أقدم'),
+                ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -321,15 +436,21 @@ class _FeedScreenState extends State<FeedScreen> {
 class _PostCard extends StatelessWidget {
   const _PostCard({
     required this.post,
+    required this.isMine,
     required this.onReaction,
     required this.onBookmark,
     required this.onComments,
+    required this.onDelete,
+    required this.onReport,
   });
 
   final JsonMap post;
+  final bool isMine;
   final VoidCallback onReaction;
   final VoidCallback onBookmark;
   final VoidCallback onComments;
+  final VoidCallback onDelete;
+  final VoidCallback onReport;
 
   @override
   Widget build(BuildContext context) {
@@ -392,10 +513,27 @@ class _PostCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const Icon(
-                    Icons.verified_rounded,
-                    size: 16,
-                    color: EliteColors.green,
+                  PopupMenuButton<String>(
+                    tooltip: 'خيارات المنشور',
+                    onSelected: (value) {
+                      if (value == 'delete') {
+                        onDelete();
+                      } else if (value == 'report') {
+                        onReport();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      if (isMine)
+                        const PopupMenuItem(
+                          value: 'delete',
+                          child: Text('حذف المنشور'),
+                        )
+                      else
+                        const PopupMenuItem(
+                          value: 'report',
+                          child: Text('الإبلاغ عن المنشور'),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -563,7 +701,8 @@ class _CommentsSheetState extends State<_CommentsSheet> {
                               TextSpan(
                                 children: [
                                   TextSpan(
-                                    text: '${author['studentName'] ?? 'طالب'}: ',
+                                    text:
+                                        '${author['studentName'] ?? 'طالب'}: ',
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                     ),
@@ -649,12 +788,14 @@ class AccountScreen extends StatefulWidget {
     required this.student,
     required this.onLogin,
     required this.onLogout,
+    this.onUnreadChanged,
     super.key,
   });
 
   final JsonMap? student;
   final VoidCallback onLogin;
   final Future<void> Function() onLogout;
+  final Future<void> Function()? onUnreadChanged;
 
   @override
   State<AccountScreen> createState() => _AccountScreenState();
@@ -858,11 +999,11 @@ class _AccountScreenState extends State<AccountScreen> {
             const SizedBox(height: 18),
             const Center(
               child: Text(
-                'ELITE CENTER  •  SECURE STUDENT SPACE',
+                'مركز النخبة • مساحة الطالب',
                 textDirection: TextDirection.ltr,
                 style: TextStyle(
                   color: EliteColors.muted,
-                  fontSize: 8,
+                  fontSize: 11,
                   letterSpacing: 1,
                   fontWeight: FontWeight.w700,
                 ),
@@ -877,7 +1018,10 @@ class _AccountScreenState extends State<AccountScreen> {
   void _openSection(BuildContext context, StudentSection section) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => StudentContentScreen(section: section),
+        builder: (_) => StudentContentScreen(
+          section: section,
+          onUnreadChanged: widget.onUnreadChanged,
+        ),
       ),
     );
   }
@@ -910,13 +1054,11 @@ class _StudentIdCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      isTeacher
-                          ? 'TEACHER ACCESS CARD'
-                          : 'STUDENT ACCESS CARD',
+                      isTeacher ? 'بطاقة الأستاذ' : 'بطاقة الطالب',
                       textDirection: TextDirection.ltr,
                       style: const TextStyle(
                         color: EliteColors.goldPale,
-                        fontSize: 9,
+                        fontSize: 11,
                         letterSpacing: 1.1,
                         fontWeight: FontWeight.w700,
                       ),
@@ -977,11 +1119,11 @@ class _StudentIdCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   const Text(
-                    'ID • VERIFIED',
+                    'هوية موثقة',
                     textDirection: TextDirection.ltr,
                     style: TextStyle(
                       color: EliteColors.goldPale,
-                      fontSize: 8,
+                      fontSize: 11,
                       letterSpacing: .9,
                     ),
                   ),
@@ -1043,9 +1185,14 @@ class _AccountLink extends StatelessWidget {
 enum StudentSection { marks, announcements, requests }
 
 class StudentContentScreen extends StatefulWidget {
-  const StudentContentScreen({required this.section, super.key});
+  const StudentContentScreen({
+    required this.section,
+    this.onUnreadChanged,
+    super.key,
+  });
 
   final StudentSection section;
+  final Future<void> Function()? onUnreadChanged;
 
   @override
   State<StudentContentScreen> createState() => _StudentContentScreenState();
@@ -1083,13 +1230,7 @@ class _StudentContentScreenState extends State<StudentContentScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(_title),
-      leading: IconButton(
-        onPressed: () => Navigator.of(context).maybePop(),
-        icon: const Icon(Icons.arrow_forward_rounded),
-      ),
-    ),
+    appBar: AppBar(title: Text(_title)),
     body: Column(
       children: [
         Padding(
@@ -1200,45 +1341,78 @@ class _StudentContentScreenState extends State<StudentContentScreen> {
       case StudentSection.marks:
         final score = item['score'] ?? '—';
         final maxScore = item['maxScore'] ?? '—';
+        final numericScore = num.tryParse(score.toString());
+        final numericMax = num.tryParse(maxScore.toString());
+        final percentage =
+            numericScore != null && numericMax != null && numericMax > 0
+            ? (numericScore / numericMax).clamp(0, 1).toDouble()
+            : null;
         return Card(
           child: Padding(
             padding: const EdgeInsets.all(16),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Icon(
-                  Icons.auto_graph_rounded,
-                  color: EliteColors.wine,
-                  size: 22,
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.auto_graph_rounded,
+                      color: EliteColors.wine,
+                      size: 22,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item['subject'] as String? ?? '',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          Text(
+                            '${item['exam'] ?? ''}  •  ${item['term'] ?? ''}',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          Text(
+                            item['date'] as String? ?? '',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      '$score / $maxScore',
+                      textDirection: TextDirection.ltr,
+                      style: const TextStyle(
+                        color: EliteColors.wine,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        item['subject'] as String? ?? '',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      Text(
-                        '${item['exam'] ?? ''}  •  ${item['term'] ?? ''}',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                      Text(
-                        item['date'] as String? ?? '',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ],
+                if (percentage != null) ...[
+                  const SizedBox(height: 12),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(
+                      value: percentage,
+                      minHeight: 7,
+                      backgroundColor: EliteColors.line,
+                      color: percentage >= .75
+                          ? EliteColors.green
+                          : percentage >= .5
+                          ? EliteColors.gold
+                          : EliteColors.red,
+                    ),
                   ),
-                ),
-                Text(
-                  '$score / $maxScore',
-                  textDirection: TextDirection.ltr,
-                  style: const TextStyle(
-                    color: EliteColors.wine,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w800,
+                  const SizedBox(height: 5),
+                  Text(
+                    '${(percentage * 100).round()}٪',
+                    textDirection: TextDirection.ltr,
+                    style: Theme.of(context).textTheme.labelSmall,
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -1289,6 +1463,7 @@ class _StudentContentScreenState extends State<StudentContentScreen> {
                           if (mounted) {
                             setState(() => _items = _load());
                           }
+                          await widget.onUnreadChanged?.call();
                         } on ApiException catch (error) {
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(

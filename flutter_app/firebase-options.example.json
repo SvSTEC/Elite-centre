@@ -1,8 +1,8 @@
 {
   "API_BASE_URL": "https://elite-center-server.onrender.com",
-  "FIREBASE_API_KEY": "AIzaSyC0u5zdgHC9QZEC9I-H2lEvQgvfSYyVvqU",
-  "FIREBASE_APP_ID": "1:586560819706:android:b27def93c6324eab309443",
-  "FIREBASE_MESSAGING_SENDER_ID": "586560819706",
-  "FIREBASE_PROJECT_ID": "elite-center-svs",
-  "GOOGLE_SERVER_CLIENT_ID": "586560819706-6h4fk181g3g3c6ff1k1sqriqahbc3e4u.apps.googleusercontent.com"
+  "FIREBASE_API_KEY": "replace-with-firebase-api-key",
+  "FIREBASE_APP_ID": "replace-with-firebase-app-id",
+  "FIREBASE_MESSAGING_SENDER_ID": "replace-with-messaging-sender-id",
+  "FIREBASE_PROJECT_ID": "elite-center-5",
+  "GOOGLE_SERVER_CLIENT_ID": "replace-with-web-client-id.apps.googleusercontent.com"
 }

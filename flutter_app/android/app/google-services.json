@@ -1,62 +1,33 @@
 {
   "project_info": {
-    "project_number": "586560819706",
-    "project_id": "elite-center-svs",
-    "storage_bucket": "elite-center-svs.firebasestorage.app"
+    "project_number": "4790789721",
+    "project_id": "elite-center-5",
+    "storage_bucket": "elite-center-5.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:586560819706:android:521feeba51d3efdf309443",
+        "mobilesdk_app_id": "1:4790789721:android:d38006f10adb173993f348",
         "android_client_info": {
-          "package_name": "com.elitecenter.elite_center"
+          "package_name": "com.elitecenter.svs"
         }
       },
       "oauth_client": [
         {
-          "client_id": "586560819706-6h4fk181g3g3c6ff1k1sqriqahbc3e4u.apps.googleusercontent.com",
+          "client_id": "4790789721-hebgl206k2dfj1sfuu7v86a6vog2qdgb.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyC0u5zdgHC9QZEC9I-H2lEvQgvfSYyVvqU"
+          "current_key": "AIzaSyA4nbr2NPAr0PtgVR1a8BxK5PHZDGMuALE"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "586560819706-6h4fk181g3g3c6ff1k1sqriqahbc3e4u.apps.googleusercontent.com",
-              "client_type": 3
-            }
-          ]
-        }
-      }
-    },
-    {
-      "client_info": {
-        "mobilesdk_app_id": "1:586560819706:android:b27def93c6324eab309443",
-        "android_client_info": {
-          "package_name": "svs.t"
-        }
-      },
-      "oauth_client": [
-        {
-          "client_id": "586560819706-6h4fk181g3g3c6ff1k1sqriqahbc3e4u.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
-      "api_key": [
-        {
-          "current_key": "AIzaSyC0u5zdgHC9QZEC9I-H2lEvQgvfSYyVvqU"
-        }
-      ],
-      "services": {
-        "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "586560819706-6h4fk181g3g3c6ff1k1sqriqahbc3e4u.apps.googleusercontent.com",
+              "client_id": "4790789721-hebgl206k2dfj1sfuu7v86a6vog2qdgb.apps.googleusercontent.com",
               "client_type": 3
             }
           ]

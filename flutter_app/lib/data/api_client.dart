@@ -207,6 +207,15 @@ class EliteApi {
   Future<JsonMap> bookmarkPost(String id) =>
       request('/api/community/posts/$id/bookmark', method: 'POST');
 
+  Future<JsonMap> deletePost(String id) =>
+      request('/api/community/posts/$id', method: 'DELETE');
+
+  Future<JsonMap> reportPost(String id, String reason) => request(
+    '/api/community/posts/$id/report',
+    method: 'POST',
+    body: {'reason': reason},
+  );
+
   Future<JsonMap> addComment(String id, String text) => request(
     '/api/community/posts/$id/comments',
     method: 'POST',
@@ -215,6 +224,8 @@ class EliteApi {
 
   Future<JsonMap> markNotificationRead(String id) =>
       request('/api/notifications/$id/read', method: 'POST');
+
+  Future<JsonMap> notifications() => request('/api/notifications');
 
   void close() => _client.close();
 }

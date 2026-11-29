@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../data/api_client.dart';
 import '../theme.dart';
@@ -33,14 +34,28 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<_HomeData> _load({bool forceRefresh = false}) async {
-    final results = await Future.wait([
-      EliteApi.instance.catalog(forceRefresh: forceRefresh),
-      EliteApi.instance.news(forceRefresh: forceRefresh),
-    ]);
-    return _HomeData(
-      asJsonMap(results[0]),
-      asJsonList(asJsonMap(results[1])['items']),
-    );
+    JsonMap catalog = <String, dynamic>{
+      'settings': <String, dynamic>{},
+      'grades': <dynamic>[],
+    };
+    List<JsonMap> news = <JsonMap>[];
+    Object? catalogError;
+    Object? newsError;
+    try {
+      catalog = await EliteApi.instance.catalog(forceRefresh: forceRefresh);
+    } catch (error) {
+      catalogError = error;
+    }
+    try {
+      news = asJsonList(
+        asJsonMap(
+          await EliteApi.instance.news(forceRefresh: forceRefresh),
+        )['items'],
+      );
+    } catch (error) {
+      newsError = error;
+    }
+    return _HomeData(catalog, news, catalogError, newsError);
   }
 
   Future<void> _refresh() async {
@@ -77,6 +92,14 @@ class _HomeScreenState extends State<HomeScreen> {
       final grades = asJsonList(data.catalog['grades']);
       final visibleGrades = grades.where(_matchesGrade).toList();
       final settings = asJsonMap(data.catalog['settings']);
+      if (grades.isEmpty && data.catalogError != null) {
+        return _HomeFailure(
+          message: data.catalogError is ApiException
+              ? (data.catalogError! as ApiException).message
+              : 'تعذر تحميل بيانات المركز.',
+          onRetry: _refresh,
+        );
+      }
       final subjects = grades.fold<int>(
         0,
         (total, grade) => total + asJsonList(grade['subjects']).length,
@@ -107,7 +130,6 @@ class _HomeScreenState extends State<HomeScreen> {
             const SizedBox(height: 22),
             _SystemStatus(
               label: settings['tagline'] as String? ?? 'منصة تعليمية متكاملة',
-              isLive: true,
             ),
             const SizedBox(height: 28),
             Row(
@@ -176,7 +198,12 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             const SizedBox(height: 12),
             if (data.news.isEmpty)
-              const _EmptyCard(message: 'ستظهر أخبار المركز الجديدة هنا.')
+              data.newsError == null
+                  ? const _EmptyCard(message: 'ستظهر أخبار المركز الجديدة هنا.')
+                  : _SectionError(
+                      message: 'تعذر تحميل الأخبار الآن.',
+                      onRetry: _refresh,
+                    )
             else
               ...data.news.take(3).map((item) => _NewsCard(item: item)),
             const SizedBox(height: 22),
@@ -196,6 +223,38 @@ class _HomeScreenState extends State<HomeScreen> {
                 settings['contactText'] as String,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 10),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if ((settings['contactPhone'] as String? ?? '')
+                      .trim()
+                      .isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () => _launchConfigured(
+                        context,
+                        'tel:${_normalizePhone(settings['contactPhone'] as String)}',
+                      ),
+                      icon: const Icon(Icons.phone_outlined),
+                      label: const Text('اتصال'),
+                    ),
+                  if ((settings['contactTelegram'] as String? ?? '')
+                      .trim()
+                      .isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () => _launchConfigured(
+                        context,
+                        _normalizeTelegram(
+                          settings['contactTelegram'] as String,
+                        ),
+                      ),
+                      icon: const Icon(Icons.telegram),
+                      label: const Text('تيليغرام'),
+                    ),
+                ],
               ),
             ],
           ],
@@ -218,11 +277,52 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+String _normalizePhone(String phone) {
+  final digits = phone.replaceAll(RegExp(r'[^\d+]'), '');
+  if (digits.startsWith('+')) return digits;
+  if (digits.startsWith('00963')) return '+${digits.substring(2)}';
+  if (digits.startsWith('0') && digits.length >= 9) {
+    return '+963${digits.substring(1)}';
+  }
+  return digits;
+}
+
+String _normalizeTelegram(String destination) {
+  final value = destination.trim();
+  if (value.startsWith('http://') ||
+      value.startsWith('https://') ||
+      value.startsWith('tg://')) {
+    return value;
+  }
+  final username = value.replaceFirst(RegExp(r'^@'), '');
+  return 'https://t.me/$username';
+}
+
+Future<void> _launchConfigured(BuildContext context, String target) async {
+  final uri = Uri.tryParse(target);
+  if (uri == null) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('جهة الاتصال غير صالحة حالياً.')),
+      );
+    }
+    return;
+  }
+  final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+  if (!launched && context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('تعذر فتح جهة الاتصال على هذا الجهاز.')),
+    );
+  }
+}
+
 class _HomeData {
-  const _HomeData(this.catalog, this.news);
+  const _HomeData(this.catalog, this.news, this.catalogError, this.newsError);
 
   final JsonMap catalog;
   final List<JsonMap> news;
+  final Object? catalogError;
+  final Object? newsError;
 }
 
 class _WelcomeHeader extends StatelessWidget {
@@ -377,10 +477,9 @@ class _WelcomeHeader extends StatelessWidget {
 }
 
 class _SystemStatus extends StatelessWidget {
-  const _SystemStatus({required this.label, required this.isLive});
+  const _SystemStatus({required this.label});
 
   final String label;
-  final bool isLive;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -396,12 +495,11 @@ class _SystemStatus extends StatelessWidget {
           width: 8,
           height: 8,
           decoration: BoxDecoration(
-            color: isLive ? EliteColors.green : EliteColors.gold,
+            color: EliteColors.gold,
             shape: BoxShape.circle,
             boxShadow: [
               BoxShadow(
-                color: (isLive ? EliteColors.green : EliteColors.gold)
-                    .withValues(alpha: .3),
+                color: EliteColors.gold.withValues(alpha: .3),
                 blurRadius: 7,
                 spreadRadius: 1,
               ),
@@ -421,19 +519,6 @@ class _SystemStatus extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
-          decoration: BoxDecoration(
-            color: EliteColors.green.withValues(alpha: .08),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: Text(
-            isLive ? 'متصل الآن' : 'قريباً',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: isLive ? EliteColors.green : EliteColors.muted,
-            ),
-          ),
-        ),
       ],
     ),
   );
@@ -590,47 +675,22 @@ class _GradeCard extends StatelessWidget {
                       height: 40,
                       padding: const EdgeInsets.all(2),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: LinearGradient(
-                          begin: Alignment.topRight,
-                          end: Alignment.bottomLeft,
-                          colors: [
-                            EliteColors.goldPale,
-                            EliteColors.gold,
-                            EliteColors.wine,
-                          ],
-                        ),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: .75),
-                          width: 1.2,
-                        ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: EliteColors.wine.withValues(alpha: .2),
-                            blurRadius: 9,
-                            offset: const Offset(0, 4),
-                          ),
-                        ],
+                        color: EliteColors.paper,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: EliteColors.line),
                       ),
                       child: Container(
                         alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LinearGradient(
-                            begin: Alignment.topRight,
-                            end: Alignment.bottomLeft,
-                            colors: [
-                              EliteColors.wineLight,
-                              EliteColors.deepWine,
-                            ],
-                          ),
+                        decoration: BoxDecoration(
+                          color: EliteColors.wine,
+                          borderRadius: BorderRadius.circular(9),
                         ),
                         child: Text(
                           '${grade['id'] ?? ''}',
                           style: const TextStyle(
                             color: EliteColors.goldPale,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 16,
+                            fontWeight: FontWeight.w800,
                           ),
                         ),
                       ),
@@ -713,6 +773,20 @@ class _GradeDetails extends StatelessWidget {
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, index) =>
                     _SubjectRow(subject: subjects[index]),
+              ),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        RegistrationScreen(initialGradeId: grade['id'] as int?),
+                  ),
+                ),
+                icon: const Icon(Icons.app_registration_rounded),
+                label: const Text('التسجيل لهذا الصف'),
               ),
             ),
           ],
@@ -918,6 +992,35 @@ class _EmptyCard extends StatelessWidget {
   );
 }
 
+class _SectionError extends StatelessWidget {
+  const _SectionError({required this.message, required this.onRetry});
+
+  final String message;
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: onRetry,
+            child: const Text('إعادة المحاولة'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
 class _HomeFailure extends StatelessWidget {
   const _HomeFailure({required this.message, required this.onRetry});
 
@@ -1001,6 +1104,9 @@ class CatalogScreen extends StatefulWidget {
 
 class _CatalogScreenState extends State<CatalogScreen> {
   late Future<JsonMap> _catalog;
+  final _searchController = TextEditingController();
+  String _search = '';
+  String? _stage;
 
   @override
   void initState() {
@@ -1012,6 +1118,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
     final next = EliteApi.instance.catalog(forceRefresh: true);
     setState(() => _catalog = next);
     await next;
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -1038,6 +1150,26 @@ class _CatalogScreenState extends State<CatalogScreen> {
         );
       }
       final grades = asJsonList(snapshot.data!['grades']);
+      final filteredGrades = grades.where((grade) {
+        final stage = grade['stage'] as String? ?? '';
+        if (_stage != null && stage != _stage) return false;
+        if (_search.isEmpty) return true;
+        final query = _search.toLowerCase();
+        final subjects = asJsonList(grade['subjects']);
+        final text = [
+          grade['title'],
+          grade['name'],
+          grade['stage'],
+          ...subjects.expand(
+            (subject) => [
+              subject['name'],
+              ...((subject['teachers'] as List? ?? const [])
+                  .whereType<String>()),
+            ],
+          ),
+        ].whereType<String>().join(' ').toLowerCase();
+        return text.contains(query);
+      }).toList();
       final teachers = <String, Set<String>>{};
       for (final grade in grades) {
         for (final subject in asJsonList(grade['subjects'])) {
@@ -1050,6 +1182,12 @@ class _CatalogScreenState extends State<CatalogScreen> {
           }
         }
       }
+      final filteredTeachers = teachers.entries.where((entry) {
+        if (_search.isEmpty) return true;
+        final query = _search.toLowerCase();
+        return entry.key.toLowerCase().contains(query) ||
+            entry.value.any((subject) => subject.toLowerCase().contains(query));
+      }).toList();
       return DefaultTabController(
         length: 2,
         child: Column(
@@ -1058,7 +1196,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 14, 20, 12),
               child: PageHeading(
-                kicker: 'ACADEMIC CATALOG',
+                kicker: 'دليل المواد',
                 title: 'المواد والمدرسون',
                 subtitle: 'استكشف المسارات التعليمية واختر ما يناسبك.',
               ),
@@ -1120,6 +1258,41 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 ),
               ),
             ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: education.SearchField(
+                      controller: _searchController,
+                      hintText: 'ابحث عن مادة أو مدرس',
+                      onChanged: (value) =>
+                          setState(() => _search = value.trim()),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  PopupMenuButton<String?>(
+                    tooltip: 'تصفية المرحلة',
+                    icon: const Icon(Icons.tune_rounded),
+                    onSelected: (value) => setState(() => _stage = value),
+                    itemBuilder: (_) => [
+                      const PopupMenuItem<String?>(
+                        value: null,
+                        child: Text('كل المراحل'),
+                      ),
+                      ...grades
+                          .map((grade) => grade['stage'] as String?)
+                          .whereType<String>()
+                          .toSet()
+                          .map(
+                            (stage) =>
+                                PopupMenuItem(value: stage, child: Text(stage)),
+                          ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
             const Padding(
               padding: EdgeInsets.symmetric(horizontal: 20),
               child: DecoratedBox(
@@ -1158,29 +1331,36 @@ class _CatalogScreenState extends State<CatalogScreen> {
                 children: [
                   ListView.separated(
                     padding: const EdgeInsets.all(20),
-                    itemCount: grades.isEmpty ? 1 : grades.length,
+                    itemCount: filteredGrades.isEmpty
+                        ? 1
+                        : filteredGrades.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) => grades.isEmpty
+                    itemBuilder: (context, index) => filteredGrades.isEmpty
                         ? const education.EmptyStatePlaceholder(
                             icon: Icons.school_outlined,
-                            title: 'لا توجد صفوف متاحة',
-                            message: 'ستظهر الصفوف والمواد هنا عند إضافتها.',
+                            title: 'لا توجد نتائج',
+                            message: 'جرّب كلمة بحث أخرى أو أزل التصفية.',
                           )
-                        : _GradeCard(grade: grades[index], index: index),
+                        : _GradeCard(
+                            grade: filteredGrades[index],
+                            index: index,
+                          ),
                   ),
                   ListView.separated(
                     padding: const EdgeInsets.all(20),
-                    itemCount: teachers.isEmpty ? 1 : teachers.length,
+                    itemCount: filteredTeachers.isEmpty
+                        ? 1
+                        : filteredTeachers.length,
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
-                      if (teachers.isEmpty) {
+                      if (filteredTeachers.isEmpty) {
                         return const education.EmptyStatePlaceholder(
                           icon: Icons.person_search_outlined,
-                          title: 'لا يوجد مدرسون متاحون',
-                          message: 'ستظهر أسماء المدرسين هنا عند إضافتها.',
+                          title: 'لا يوجد مدرسون مطابقون',
+                          message: 'جرّب اسم المدرس أو المادة.',
                         );
                       }
-                      final entry = teachers.entries.elementAt(index);
+                      final entry = filteredTeachers[index];
                       return _TeacherCard(
                         name: entry.key,
                         subjects: entry.value,

@@ -71,6 +71,29 @@ class _EliteCenterAppState extends State<EliteCenterApp> {
         _student = student;
         _startupError = null;
       });
+      if (!context.mounted) return;
+      final allowNotifications = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('تفعيل الإشعارات؟'),
+          content: const Text(
+            'يمكن للإشعارات تنبيهك بالنتائج والإعلانات والتحديثات المهمة.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('لاحقاً'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('تفعيل الإشعارات'),
+            ),
+          ],
+        ),
+      );
+      if (allowNotifications == true) {
+        await NotificationPermission.requestOnce();
+      }
     }
   }
 
@@ -90,6 +113,8 @@ class _EliteCenterAppState extends State<EliteCenterApp> {
     title: 'مركز النخبة',
     debugShowCheckedModeBanner: false,
     theme: buildEliteTheme(),
+    darkTheme: buildEliteDarkTheme(),
+    themeMode: ThemeMode.system,
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar'), Locale('en')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -199,41 +224,42 @@ class _HomeShell extends StatefulWidget {
 
 class _HomeShellState extends State<_HomeShell> {
   int _selectedIndex = 0;
+  int _unreadNotifications = 0;
   bool _showStartupError = true;
   late final StreamSubscription<RemoteMessage> _foregroundSubscription;
 
   @override
   void initState() {
     super.initState();
+    if (widget.student != null) _loadUnreadNotifications();
     _foregroundSubscription = FirebaseMessagingService.foregroundMessages
         .listen(_showNotification);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _requestNotificationPermission();
-    });
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomeShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.student == null && widget.student != null) {
+      _loadUnreadNotifications();
+    } else if (oldWidget.student != null && widget.student == null) {
+      setState(() => _unreadNotifications = 0);
+    }
+  }
+
+  Future<void> _loadUnreadNotifications() async {
+    try {
+      final result = await EliteApi.instance.notifications();
+      if (!mounted) return;
+      setState(() => _unreadNotifications = result['unreadCount'] as int? ?? 0);
+    } on ApiException {
+      if (mounted) setState(() => _unreadNotifications = 0);
+    }
   }
 
   @override
   void dispose() {
     _foregroundSubscription.cancel();
     super.dispose();
-  }
-
-  Future<void> _requestNotificationPermission() async {
-    try {
-      await NotificationPermission.requestOnce();
-    } on PlatformException catch (error) {
-      debugPrint('Notification permission request failed: $error');
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تعذر طلب إذن الإشعارات.')));
-    } on MissingPluginException catch (error) {
-      debugPrint('Notification permission channel is unavailable: $error');
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('تعذر طلب إذن الإشعارات.')));
-    }
   }
 
   void _showNotification(RemoteMessage message) {
@@ -270,6 +296,7 @@ class _HomeShellState extends State<_HomeShell> {
         student: widget.student,
         onLogin: () => widget.onLogin(context),
         onLogout: widget.onLogout,
+        onUnreadChanged: _loadUnreadNotifications,
       ),
     ];
 
@@ -295,6 +322,7 @@ class _HomeShellState extends State<_HomeShell> {
       ),
       bottomNavigationBar: _EliteNavigationBar(
         selectedIndex: _selectedIndex,
+        unreadNotifications: _unreadNotifications,
         onSelected: (index) => setState(() => _selectedIndex = index),
       ),
     );
@@ -304,10 +332,12 @@ class _HomeShellState extends State<_HomeShell> {
 class _EliteNavigationBar extends StatelessWidget {
   const _EliteNavigationBar({
     required this.selectedIndex,
+    required this.unreadNotifications,
     required this.onSelected,
   });
 
   final int selectedIndex;
+  final int unreadNotifications;
   final ValueChanged<int> onSelected;
 
   @override
@@ -316,8 +346,8 @@ class _EliteNavigationBar extends StatelessWidget {
     child: NavigationBar(
       selectedIndex: selectedIndex,
       onDestinationSelected: onSelected,
-      destinations: const [
-        NavigationDestination(
+      destinations: [
+        const NavigationDestination(
           icon: Icon(Icons.home_outlined),
           selectedIcon: Icon(Icons.home_rounded),
           label: 'الرئيسية',
@@ -333,8 +363,16 @@ class _EliteNavigationBar extends StatelessWidget {
           label: 'الموجز',
         ),
         NavigationDestination(
-          icon: Icon(Icons.person_outline_rounded),
-          selectedIcon: Icon(Icons.person_rounded),
+          icon: Badge(
+            isLabelVisible: unreadNotifications > 0,
+            label: Text('$unreadNotifications'),
+            child: const Icon(Icons.person_outline_rounded),
+          ),
+          selectedIcon: Badge(
+            isLabelVisible: unreadNotifications > 0,
+            label: Text('$unreadNotifications'),
+            child: const Icon(Icons.person_rounded),
+          ),
           label: 'حسابي',
         ),
       ],

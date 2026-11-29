@@ -1,4 +1,4 @@
-package com.elitecenter.elite_center
+package com.elitecenter.svs
 
 import android.Manifest
 import android.content.pm.PackageManager

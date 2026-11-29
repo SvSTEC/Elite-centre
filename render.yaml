@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: elite-center-api
+    name: elite-center-server
     runtime: node
     region: frankfurt
     plan: starter
@@ -20,5 +20,9 @@ services:
         value: /var/data
       - key: TRUST_PROXY
         value: "true"
-      - key: ADMIN_ACCESS_CODE
+      - key:isam001
+        sync: false
+      - key: elite-center-5
+        sync: false
+      - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false

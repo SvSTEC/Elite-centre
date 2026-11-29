@@ -128,24 +128,20 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: Text(_role == 'teacher' ? 'دخول الأستاذ' : 'دخول الطالب'),
-      leading: IconButton(
-        onPressed: () => Navigator.of(context).maybePop(),
-        icon: const Icon(Icons.arrow_forward_rounded),
-      ),
     ),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.fromLTRB(22, 8, 22, 30),
         children: [
           const PortalHero(
-            kicker: 'STUDENT PORTAL / AUTH 01',
+            kicker: 'بوابة الدخول',
             title: 'أهلاً بعودتك.',
             subtitle: 'سجّل الدخول إلى مساحتك التعليمية الآمنة.',
             icon: Icons.school_outlined,
           ),
           const SizedBox(height: 25),
           const PageHeading(
-            kicker: 'SECURE ACCESS',
+            kicker: 'حسابك التعليمي',
             title: 'دخول آمن إلى المركز',
             subtitle:
                 'سجّل الدخول أو أنشئ طلب تسجيل طالب جديد باستخدام Google.',
@@ -168,7 +164,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         ButtonSegment(
                           value: 'teacher',
-                          icon: Icon(Icons.school_outlined),
+                          icon: Icon(Icons.person_rounded),
                           label: Text('أستاذ'),
                         ),
                       ],
@@ -274,10 +270,16 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 class RegistrationScreen extends StatefulWidget {
-  const RegistrationScreen({super.key, this.googleEmail, this.googleName});
+  const RegistrationScreen({
+    super.key,
+    this.googleEmail,
+    this.googleName,
+    this.initialGradeId,
+  });
 
   final String? googleEmail;
   final String? googleName;
+  final int? initialGradeId;
 
   @override
   State<RegistrationScreen> createState() => _RegistrationScreenState();
@@ -300,6 +302,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     super.initState();
     if (widget.googleEmail != null) _email.text = widget.googleEmail!;
     if (widget.googleName != null) _name.text = widget.googleName!;
+    _gradeId = widget.initialGradeId;
     _catalog = EliteApi.instance.catalog();
   }
 
@@ -366,13 +369,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('طلب تسجيل'),
-      leading: IconButton(
-        onPressed: () => Navigator.of(context).maybePop(),
-        icon: const Icon(Icons.arrow_forward_rounded),
-      ),
-    ),
+    appBar: AppBar(title: const Text('طلب تسجيل')),
     body: FutureBuilder<JsonMap>(
       future: _catalog,
       builder: (context, snapshot) {
@@ -422,7 +419,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
           children: [
             const PortalHero(
-              kicker: 'NEW STUDENT / ENROLLMENT',
+              kicker: 'تسجيل جديد',
               title: 'ابدأ رحلتك معنا',
               subtitle: 'أكمل بياناتك واختر الصف والمواد لإرسال طلبك للمراجعة.',
               icon: Icons.auto_awesome_outlined,
@@ -568,6 +565,77 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                               ),
                             );
                           }),
+                          Builder(
+                            builder: (_) {
+                              final selectedSubjects = subjects.where(
+                                (subject) => _selectedSubjects.contains(
+                                  subject['id'] as String?,
+                                ),
+                              );
+                              final currencies = selectedSubjects
+                                  .map(
+                                    (subject) =>
+                                        subject['currency'] as String? ?? '',
+                                  )
+                                  .where((currency) => currency.isNotEmpty)
+                                  .toSet();
+                              final total = selectedSubjects.fold<num>(
+                                0,
+                                (sum, subject) =>
+                                    sum +
+                                    (num.tryParse(
+                                          subject['price'].toString(),
+                                        ) ??
+                                        0),
+                              );
+                              if (selectedSubjects.isEmpty) {
+                                return const SizedBox.shrink();
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(13),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.stretch,
+                                      children: [
+                                        Text(
+                                          'ملخص الاختيار',
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.titleMedium,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          '${selectedSubjects.length} مواد',
+                                          style: Theme.of(
+                                            context,
+                                          ).textTheme.bodyMedium,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        if (currencies.length == 1)
+                                          Text(
+                                            'الإجمالي: $total ${currencies.first}',
+                                            textDirection: TextDirection.ltr,
+                                            style: const TextStyle(
+                                              color: EliteColors.wine,
+                                              fontSize: 16,
+                                              fontWeight: FontWeight.w800,
+                                            ),
+                                          )
+                                        else
+                                          const InlineMessage(
+                                            'لا يمكن جمع أسعار بعملات مختلفة.',
+                                            isError: true,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
                           if (_message != null) ...[
                             const SizedBox(height: 10),
                             InlineMessage(
