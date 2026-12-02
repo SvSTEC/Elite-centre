@@ -20,6 +20,7 @@ const communityStore = createCommunityStore(dataStore)
 const studentPhotosPath = resolve(dataDirectory, 'student-photos')
 const registrationRateLimits = new Map()
 const codeVerificationRateLimits = new Map()
+const googleAuthRateLimits = new Map()
 const studentAccessSessions = new Map()
 let studentSessionsWriteQueue = Promise.resolve()
 const registrationRateWindowMs = 15 * 60 * 1000
@@ -85,6 +86,20 @@ async function matchesAccessCode(code, subscription) {
 
 function generateAccessCode() {
   return `ELITE-${randomBytes(16).toString('hex').toUpperCase()}`
+}
+
+function googleAuthRateLimitExceeded(request) {
+  const clientAddress = request.socket.remoteAddress ?? 'unknown'
+  const now = Date.now()
+  const recentAttempts = (googleAuthRateLimits.get(clientAddress) ?? [])
+    .filter((timestamp) => now - timestamp < registrationRateWindowMs)
+  if (recentAttempts.length >= 20) {
+    googleAuthRateLimits.set(clientAddress, recentAttempts)
+    return true
+  }
+  recentAttempts.push(now)
+  googleAuthRateLimits.set(clientAddress, recentAttempts)
+  return false
 }
 
 let subscriptionReadQueue = Promise.resolve()
@@ -288,6 +303,10 @@ function studentProfileResponse(profile, subscription, photoDataUrl = '') {
 }
 
 async function readJsonBody(request, maximumBytes = 12_000) {
+  const contentLength = Number(request.headers['content-length'] ?? 0)
+  if (Number.isFinite(contentLength) && contentLength > maximumBytes) {
+    throw new Error('حجم الطلب أكبر من المسموح.')
+  }
   const chunks = []
   let byteLength = 0
   for await (const chunk of request) {
@@ -487,6 +506,9 @@ function jsonResponse(response, statusCode, payload) {
   response.writeHead(statusCode, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'no-referrer',
   })
   response.end(JSON.stringify(payload))
 }
@@ -544,6 +566,20 @@ const apiServer = createServer(async (request, response) => {
   }
   if (requiresCookieCsrfValidation(request)) {
     return jsonResponse(response, 403, { error: 'تعذر التحقق من مصدر الطلب.' })
+  }
+  if ((request.method === 'GET' || request.method === 'HEAD') && requestUrl.pathname === '/config.json') {
+    try {
+      const contents = await readFile(resolve(projectDirectory, 'remote-config', 'config.json'), 'utf8')
+      JSON.parse(contents)
+      response.setHeader('content-type', 'application/json; charset=utf-8')
+      response.setHeader('cache-control', 'public, max-age=60, stale-while-revalidate=300')
+      response.setHeader('x-content-type-options', 'nosniff')
+      response.writeHead(200)
+      return response.end(request.method === 'HEAD' ? undefined : contents)
+    } catch (error) {
+      console.error('Unable to serve remote config:', error)
+      return jsonResponse(response, 500, { error: 'تعذر قراءة إعدادات التطبيق.' })
+    }
   }
   if (request.method === 'GET' && requestUrl.pathname === '/api/health') {
     return jsonResponse(response, 200, { ok: true })
@@ -931,6 +967,10 @@ const apiServer = createServer(async (request, response) => {
   }
   const googleStudentLogin = request.method === 'POST' && requestUrl.pathname === '/api/auth/google/student'
   if (googleStudentLogin) {
+    if (googleAuthRateLimitExceeded(request)) {
+      response.setHeader('retry-after', String(Math.ceil(registrationRateWindowMs / 1000)))
+      return jsonResponse(response, 429, { error: 'محاولات تسجيل دخول كثيرة. انتظر قليلاً ثم حاول مجدداً.' })
+    }
     try {
       const payload = await readJsonBody(request)
       const identity = await verifyGoogleIdentityToken(payload?.idToken)
@@ -1049,6 +1089,10 @@ const apiServer = createServer(async (request, response) => {
   }
   const googleTeacherLogin = request.method === 'POST' && requestUrl.pathname === '/api/auth/google/teacher'
   if (googleTeacherLogin) {
+    if (googleAuthRateLimitExceeded(request)) {
+      response.setHeader('retry-after', String(Math.ceil(registrationRateWindowMs / 1000)))
+      return jsonResponse(response, 429, { error: 'محاولات تسجيل دخول كثيرة. انتظر قليلاً ثم حاول مجدداً.' })
+    }
     try {
       const payload = await readJsonBody(request)
       const identity = await verifyGoogleIdentityToken(payload?.idToken)

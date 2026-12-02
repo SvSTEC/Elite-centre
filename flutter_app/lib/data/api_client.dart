@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 
 import 'api_cache.dart';
+import 'remote_config_service.dart';
 
 typedef JsonMap = Map<String, dynamic>;
 
@@ -23,14 +24,14 @@ class EliteApi {
 
   static final EliteApi instance = EliteApi._();
   static const _tokenKey = 'elite-center:student-session';
-  static const _apiBase = String.fromEnvironment(
-    'API_BASE_URL',
-    defaultValue: 'https://elite-center-server.onrender.com',
-  );
+  static String get _apiBase =>
+      RemoteConfigService.instance.current.apiBaseUrl;
   static const _requestTimeout = Duration(seconds: 12);
   static const _secureStorage = FlutterSecureStorage();
 
   final http.Client _client = http.Client();
+  final Map<String, Future<JsonMap>> _inFlightRequests =
+      <String, Future<JsonMap>>{};
   String? _token;
 
   bool get hasSession => _token != null;
@@ -57,6 +58,12 @@ class EliteApi {
     bool cacheable = false,
     bool forceRefresh = false,
   }) async {
+    final dedupeKey = '$method:${Uri.parse('$_apiBase$path').toString()}';
+    if (method == 'GET' && !forceRefresh) {
+      final existing = _inFlightRequests[dedupeKey];
+      if (existing != null) return existing;
+    }
+
     final cached = cacheable ? await ApiCache.instance.read(path) : null;
     if (!forceRefresh && cached?.isFresh == true) return cached!.payload;
 
@@ -71,52 +78,76 @@ class EliteApi {
 
     final uri = Uri.parse('$_apiBase$path');
     late http.Response response;
-    try {
-      response = await _client
-          .send(
-            http.Request(method, uri)
-              ..headers.addAll(headers)
-              ..body = body == null ? '' : jsonEncode(body),
-          )
-          .then(http.Response.fromStream)
-          .timeout(_requestTimeout);
-    } on TimeoutException {
-      if (cached?.isUsableOffline == true) return cached!.payload;
-      throw const ApiException(
-        'انتهت مهلة الاتصال. تحقق من الإنترنت وحاول مجدداً.',
-      );
-    } on http.ClientException {
-      if (cached?.isUsableOffline == true) return cached!.payload;
-      throw const ApiException(
-        'تعذر الاتصال بخادم مركز النخبة. تحقق من عنوان الخادم واتصال الإنترنت.',
-      );
-    } on FormatException {
-      throw const ApiException('عنوان خادم API غير صالح.');
-    }
-
-    JsonMap payload;
-    try {
-      final decoded = jsonDecode(response.body);
-      payload = decoded is Map<String, dynamic> ? decoded : <String, dynamic>{};
-    } on FormatException {
-      throw const ApiException('استجاب الخادم ببيانات غير مفهومة.');
-    }
-
-    if (response.statusCode == 401 || response.statusCode == 403) {
-      if (authenticated) await clearSession();
-    }
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      if (response.statusCode >= 500 && cached?.isUsableOffline == true) {
-        return cached!.payload;
+    Future<JsonMap> operation;
+    operation = () async {
+      try {
+        response = await _client
+            .send(
+              http.Request(method, uri)
+                ..headers.addAll(headers)
+                ..body = body == null ? '' : jsonEncode(body),
+            )
+            .then(http.Response.fromStream)
+            .timeout(_requestTimeout);
+      } on TimeoutException {
+        if (cached?.isUsableOffline == true) return cached!.payload;
+        throw const ApiException(
+          'انتهت مهلة الاتصال. تحقق من الإنترنت وحاول مجدداً.',
+        );
+      } on http.ClientException {
+        if (cached?.isUsableOffline == true) return cached!.payload;
+        throw const ApiException(
+          'تعذر الاتصال بخادم مركز النخبة. تحقق من عنوان الخادم واتصال الإنترنت.',
+        );
+      } on FormatException {
+        throw const ApiException('عنوان خادم API غير صالح.');
       }
-      throw ApiException(
-        payload['error'] as String? ??
-            'تعذر إكمال الطلب (${response.statusCode}).',
-        statusCode: response.statusCode,
-      );
+
+      JsonMap payload;
+      try {
+        final decoded = jsonDecode(response.body);
+        payload = decoded is Map<String, dynamic>
+            ? decoded
+            : <String, dynamic>{};
+      } on FormatException {
+        throw const ApiException('استجاب الخادم ببيانات غير مفهومة.');
+      }
+
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        if (authenticated) await clearSession();
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        if (response.statusCode == 429) {
+          throw const ApiException(
+            'طلبات كثيرة جداً. انتظر قليلاً ثم حاول مجدداً.',
+            statusCode: 429,
+          );
+        }
+        if (response.statusCode == 503) {
+          throw const ApiException(
+            'الخدمة غير متاحة مؤقتاً. حاول مجدداً لاحقاً.',
+            statusCode: 503,
+          );
+        }
+        if (response.statusCode >= 500 && cached?.isUsableOffline == true) {
+          return cached!.payload;
+        }
+        throw ApiException(
+          payload['error'] as String? ??
+              'تعذر إكمال الطلب (${response.statusCode}).',
+          statusCode: response.statusCode,
+        );
+      }
+      if (cacheable) await ApiCache.instance.write(path, payload);
+      return payload;
+    }();
+
+    if (method == 'GET') _inFlightRequests[dedupeKey] = operation;
+    try {
+      return await operation;
+    } finally {
+      if (method == 'GET') _inFlightRequests.remove(dedupeKey);
     }
-    if (cacheable) await ApiCache.instance.write(path, payload);
-    return payload;
   }
 
   Future<JsonMap> signInWithGoogle({
@@ -151,12 +182,20 @@ class EliteApi {
 
   Future<void> clearSession() async {
     _token = null;
-    await _secureStorage.delete(key: _tokenKey);
+    try {
+      await _secureStorage.delete(key: _tokenKey);
+      await ApiCache.instance.clear();
+    } on Exception {
+      // The in-memory session is cleared even if secure storage is unavailable.
+    }
   }
 
   Future<void> logout() async {
-    await request('/api/logout', method: 'POST');
-    await clearSession();
+    try {
+      await request('/api/logout', method: 'POST');
+    } finally {
+      await clearSession();
+    }
   }
 
   Future<JsonMap> catalog({bool forceRefresh = false}) => request(

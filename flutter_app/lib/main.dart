@@ -9,6 +9,7 @@ import 'data/api_client.dart';
 import 'data/firebase_messaging_service.dart';
 import 'data/google_auth_service.dart';
 import 'data/notification_permission.dart';
+import 'data/remote_config_service.dart' hide JsonMap;
 import 'screens/auth_screens.dart';
 import 'screens/home_screen.dart';
 import 'screens/student_screens.dart';
@@ -17,6 +18,7 @@ import 'widgets/education_widgets.dart' as education;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await RemoteConfigService.instance.initialize();
   try {
     await FirebaseMessagingService.initialize();
   } on FirebaseException catch (error) {

@@ -1,4 +1,19 @@
 services:
+  - type: static
+    name: elite-centre-remote-config
+    rootDir: remote-config
+    buildCommand: node ../scripts/validate-remote-config.mjs
+    staticPublishPath: .
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /config.json
+        name: Content-Type
+        value: application/json; charset=utf-8
+      - path: /config.json
+        name: Cache-Control
+        value: public, max-age=60, stale-while-revalidate=300
   - type: web
     name: elite-center-server
     runtime: node
@@ -14,15 +29,17 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: API_PORT
+        value: "10000"
       - key: API_HOST
         value: 0.0.0.0
       - key: ELITE_DATA_DIR
         value: /var/data
       - key: TRUST_PROXY
         value: "true"
-      - key:isam001
+      - key: ADMIN_ACCESS_CODE
         sync: false
-      - key: elite-center-5
+      - key: FIREBASE_PROJECT_ID
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_JSON
         sync: false

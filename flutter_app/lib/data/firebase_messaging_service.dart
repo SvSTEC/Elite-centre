@@ -6,9 +6,11 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../firebase_options.dart';
 import 'firebase_service.dart';
+import 'remote_config_service.dart';
 
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await RemoteConfigService.instance.initialize();
   if (EliteFirebaseOptions.isConfigured) {
     await FirebaseService.initialize();
   }
